@@ -1,0 +1,21 @@
+{
+  "name": "test-blockbench-plugin",
+  "description": "A test blockbench plugin",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "format": "prettier --write .",
+    "lint": "npx eslint --config eslint.config.mjs . --fix",
+    "build": "tsc",
+    "watch": "tsc --watch"
+  },
+  "devDependencies": {
+    "@typescript-eslint/eslint-plugin": "^8.33.0",
+    "@typescript-eslint/parser": "^8.33.0",
+    "blockbench-types": "^4.12.2",
+    "eslint": "^9.28.0",
+    "eslint-plugin-import": "^2.31.0",
+    "prettier": "^3.5.3",
+    "typescript": "^5.4.5"
+  }
+}
