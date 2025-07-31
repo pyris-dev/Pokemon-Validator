@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
-    "types": ["blockbench-types"],
-    "typeRoots": ["./node_modules/@types", "./node_modules/blockbench-types"],
+    "types": ["node"],
+    "typeRoots": ["./node_modules/@types", "./node_modules/blockbench-types/types"],
     "allowUnreachableCode": false,
     "allowUnusedLabels": false,
     "alwaysStrict": true, // Might not need
@@ -18,8 +18,8 @@
     "strict": true,
     "module": "CommonJS",
     "moduleResolution": "node",
-    "target": "ES2021",
-    "lib": ["ES2021"],
+    "target": "esnext",
+    "lib": ["ESNext", "DOM"],
 
     "removeComments": true,
     "resolveJsonModule": true,
@@ -32,7 +32,8 @@
     // Performance improvements
     "skipLibCheck": true,
     "incremental": true,
-    "tsBuildInfoFile": "./.tsbuildinfo"
+    "tsBuildInfoFile": "./.tsbuildinfo",
+    "outDir": "./dist"
   },
   "exclude": ["node_modules"]
 }

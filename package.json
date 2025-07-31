@@ -1,15 +1,15 @@
 {
-  "name": "test-blockbench-plugin",
-  "description": "A test blockbench plugin",
+  "name": "pokebedrock-pokemon-validator",
+  "description": "A blockbench plugin for validating Pokémon models, animations, and textures. For use with Pokebedrock.",
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
     "format": "prettier --write .",
     "lint": "npx eslint --config eslint.config.mjs . --fix",
-    "build": "tsc",
-    "watch": "tsc --watch"
+    "build": "ts-node --project tsconfig.json build.ts --watch"
   },
   "devDependencies": {
+    "@types/node": "^24.1.0",
     "@typescript-eslint/eslint-plugin": "^8.33.0",
     "@typescript-eslint/parser": "^8.33.0",
     "blockbench-types": "^4.12.2",
@@ -17,5 +17,11 @@
     "eslint-plugin-import": "^2.31.0",
     "prettier": "^3.5.3",
     "typescript": "^5.4.5"
+  },
+  "dependencies": {
+    "esbuild": "^0.25.8",
+    "fs": "^0.0.1-security",
+    "fs-extra": "^11.3.0",
+    "ts-node": "^10.9.2"
   }
 }
