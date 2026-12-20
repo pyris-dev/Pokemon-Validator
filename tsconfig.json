@@ -1,7 +1,10 @@
 {
   "compilerOptions": {
     "types": ["node"],
-    "typeRoots": ["./node_modules/@types", "./node_modules/blockbench-types/types"],
+    "typeRoots": [
+      "./node_modules/@types",
+      "./node_modules/blockbench-types/types"
+    ],
     "allowUnreachableCode": false,
     "allowUnusedLabels": false,
     "alwaysStrict": true, // Might not need
@@ -19,7 +22,7 @@
     "module": "CommonJS",
     "moduleResolution": "node",
     "target": "esnext",
-    "lib": ["ESNext", "DOM"],
+    "lib": ["ESNext"],
 
     "removeComments": true,
     "resolveJsonModule": true,

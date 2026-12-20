@@ -1,3 +1,6 @@
+import { ToastColors } from "./const";
+import { appDataRoamingPath, fs } from "./runtime";
+
 /**
  * Calculate the Levenshtein distance between two strings.
  * @param a The first string.
@@ -45,7 +48,7 @@ export function findClosestStrings(
 ): { string: string; distance: number }[] {
   const distances = list.map((str) => ({
     string: str,
-    distance: levenshtein(target, str),
+    distance: levenshtein(target, str)
   }));
 
   distances.sort((a, b) => a.distance - b.distance);
@@ -54,12 +57,58 @@ export function findClosestStrings(
 }
 
 /**
- * Write a file safely, creating directories as needed.
- * @param path The path to the file.
+ * Read a file and return its content as a string.
+ * @param filePath The path to the file.
+ * @returns The content of the file as a string.
+ */
+export function readFile(filePath: string): string {
+  if (filePath.includes("%APPDATA%"))
+    filePath = filePath.replace("%APPDATA%", appDataRoamingPath);
+  return fs.readFileSync(filePath, "utf-8");
+}
+
+/**
+ * Write data to a file, creating any necessary directories.
+ * @param filePath The path to the file.
  * @param data The data to write to the file.
  */
-export function writeFileSafe(path: string, data: any) {
-  const dir = path.substring(0, path.lastIndexOf("/"));
+export function writeFileSafe(filePath: string, data: any) {
+  if (filePath.includes("%APPDATA%"))
+    filePath = filePath.replace("%APPDATA%", appDataRoamingPath);
+  const dir = PathModule.dirname(filePath);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path, data);
+  fs.writeFileSync(filePath, data);
+}
+
+/**
+ * Check if a file exists.
+ * @param filePath The path to the file.
+ * @returns True if the file exists, false otherwise.
+ */
+export function exists(filePath: string): boolean {
+  if (filePath.includes("%APPDATA%"))
+    filePath = filePath.replace("%APPDATA%", appDataRoamingPath);
+  return fs.existsSync(filePath);
+}
+
+/**
+ * Show a toast notification using Blockbench's API.
+ * @param text The text to display in the toast.
+ * @param color The color of the toast notification.
+ */
+export function showToast(
+  text: string,
+  color: string | ToastColors = ToastColors.Success,
+  options?: Omit<ToastNotificationOptions, "text" | "color">
+) {
+  Blockbench.showToastNotification({ text, color, expire: 10000, ...options });
+}
+
+/**
+ * Join multiple path segments into a single path.
+ * @param parts The path segments to join.
+ * @returns The joined path.
+ */
+export function pathJoin(...parts: string[]) {
+  return parts.join("/").replace(/\\/g, "/");
 }

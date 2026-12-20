@@ -1,74 +1,114 @@
-import { writeFileSafe } from "./util";
-import { validateProject } from "./validator";
+import { ToastColors } from "./const";
+import {
+  hasOwnAnimations,
+  parseModelIdentifier,
+  stripImageExtension,
+  type ParsedModelId
+} from "./naming";
+import {
+  animationsPath,
+  customizationReminders,
+  modelsPath,
+  pokebedrockResPath,
+  pokemonJsonPath,
+  texturesPath
+} from "./pack";
+import { exists, readFile, showToast, writeFileSafe } from "./util";
+import { ProjectValidator } from "./validator";
 
-// === Path Setup ===
-const appDataRoaming = process.env.APPDATA ?? "";
-const appDataLocal = appDataRoaming.replace(/\\Roaming$/, "\\Local");
-const minecraftPath = `${appDataLocal}/Packages/Microsoft.MinecraftUWP_8wekyb3d8bbwe/LocalState/games/com.mojang`;
-const devResourcesPath = `${minecraftPath}/development_resource_packs`;
-const pokebedrockResPath = `${devResourcesPath}/pokebedrock-res`;
-
-// === Utilities ===
-function log(tag: string, message: string) {
-  console.log(`[${tag}] ${message}`);
+interface SavedFile {
+  path: string;
+  overwritten: boolean;
 }
 
-function showToast(text: string, color = "#00cc00") {
-  Blockbench.showToastNotification({ text, color });
-}
-
-function pathJoin(...parts: string[]) {
-  return parts.join("/").replace(/\\/g, "/");
+/** Writes a file and records whether it replaced an existing one. */
+function save(filePath: string, data: string | Buffer): SavedFile {
+  const overwritten = exists(filePath);
+  writeFileSafe(filePath, data);
+  return { path: filePath, overwritten };
 }
 
 // === Main Export Function ===
 export async function exportProject() {
-  if (!(await validateProject())) return;
+  if (!(await ProjectValidator.validate())) return;
 
-  const missingPath = getMissingPath();
-  if (missingPath) {
-    console.error("Missing path:", missingPath);
-    showToast(missingPath, "#cc0202");
+  if (!exists(pokebedrockResPath)) {
+    console.error(`Failed to Find Resource Pack at ${pokebedrockResPath}`);
+    showToast(
+      `Failed to Find Resource Pack at ${pokebedrockResPath}`,
+      ToastColors.Error
+    );
     return;
   }
 
   try {
-    await exportModel();
-    await exportTextures();
-    await exportAnimations();
+    const model = parseModelIdentifier(Project!.model_identifier);
+    const files: SavedFile[] = [];
+
+    // Export model, textures, and animations
+    files.push(await exportModel(model));
+    files.push(...(await exportTextures(model)));
+    const animationFile = await exportAnimations(model);
+    if (animationFile) files.push(animationFile);
     showToast("Project files exported successfully!");
 
-    await editPokemonJson();
-    await askGenerateCommand();
+    // Edit the pokemon.json file to include the new model
+    const jsonFile = await editPokemonJson(model);
+    if (jsonFile) files.push(jsonFile);
+
+    const reminders = customizationReminders(
+      model,
+      Project!.textures.map((t) => stripImageExtension(t.name))
+    );
+    if (!animationFile)
+      reminders.push(
+        `Animations were not exported: this skin reuses the animations of "${model.species}".`
+      );
+
+    // Remove the development resource pack path from the file paths for display purposes
+    const base = PathModule.join(pokebedrockResPath);
+    promptCompletion(
+      files.map(
+        (file) =>
+          file.path.replace(base, ".") +
+          (file.overwritten ? " (overwritten)" : "")
+      ),
+      reminders
+    );
   } catch (err) {
     console.error("Export error:", err);
-    showToast("An error occurred during export.", "#cc0202");
+    showToast("An error occurred during export.", ToastColors.Error);
   }
 }
 
-function getMissingPath(): string | null {
-  if (!fs.existsSync(minecraftPath)) {
-    return "Minecraft path not found. Please check your installation.";
-  }
-  if (!fs.existsSync(devResourcesPath)) {
-    return "Development resources path not found.";
-  }
-  if (!fs.existsSync(pokebedrockResPath)) {
-    return `Pokebedrock resource pack not found. Install it at ${pokebedrockResPath} or create it manually.`;
-  }
-  return null;
-}
-
-// === Command Runner ===
-export async function askGenerateCommand() {
-  const form = new Dialog("ask-to-generate-pokemon", {
-    title: "Generate Pokémon Files",
-    lines: ["Do you want to generate the Pokémon files?"],
-    buttons: ["Yes", "No"],
-    async onConfirm() {
-      showToast('Running "npm run generatePokemonFiles"...\nPlease wait.');
-
+export function promptCompletion(
+  savedFiles: string[],
+  reminders: string[] = []
+) {
+  new Dialog("export-complete", {
+    title: "Export Complete",
+    lines: [
+      "<h2>Export Complete</h2>",
+      "<hr>",
+      ...(reminders.length > 0
+        ? [
+            "<b>Reminders:</b>",
+            `<ul>${reminders.map((r) => `<li>${r}</li>`).join("")}</ul>`
+          ]
+        : []),
+      "<p>Press the button below to run the following command and generate all the entity files.</p>",
+      "<br>",
+      "<code>npm run generatePokemonFiles</code>",
+      "<br>",
+      "<br>",
+      "<b>Saved/Modified Files:</b>",
+      "<br>",
+      `<ul>${savedFiles.map((file) => `<li>${file}</li>`).join("")}</ul>`
+    ],
+    buttons: ["Run Command", "Close"],
+    onConfirm: () => {
       const command = `start cmd /c "cd /d \"${pokebedrockResPath}\" && npm run generatePokemonFiles"`;
+      const exec = require("child_process", { optional: false }).exec;
 
       try {
         //@ts-ignore
@@ -80,88 +120,92 @@ export async function askGenerateCommand() {
           "#cc0202"
         );
       }
-    },
-  });
-
-  form.show();
+    }
+  }).show();
 }
 
 // === JSON Editor ===
-export async function editPokemonJson() {
-  const modelId = Project!.model_identifier;
-  const filePath = pathJoin(pokebedrockResPath, "pokemon.json");
-
-  if (!fs.existsSync(filePath)) {
-    console.warn(`[editPokemonJson] Missing file: ${filePath}`);
-    return;
-  }
-
-  const content = fs.readFileSync(filePath, "utf-8");
+/**
+ * Registers the species in `pokemonWithModels`. Gendered models and skins belong
+ * to their species, so only the species id is listed.
+ */
+export async function editPokemonJson(
+  model: ParsedModelId
+): Promise<SavedFile | undefined> {
+  const content = readFile(pokemonJsonPath);
   const json = JSON.parse(content);
   if (!json["pokemonWithModels"]) json["pokemonWithModels"] = [];
+  if (json["pokemonWithModels"].includes(model.species)) return undefined;
 
-  if (!json["pokemonWithModels"].includes(modelId)) {
-    json["pokemonWithModels"].push(modelId);
-    writeFileSafe(filePath, JSON.stringify(json, null, "\t"));
-    log("editPokemonJson", `Added ${modelId} to pokemonWithModels`);
-  } else {
-    log("editPokemonJson", `${modelId} already exists in list.`);
-  }
+  json["pokemonWithModels"].push(model.species);
+  // Match the pack's formatting (tabs, CRLF, trailing newline) to keep diffs small.
+  const formatted = JSON.stringify(json, null, "\t").replace(/\n/g, "\r\n");
+  return save(pokemonJsonPath, formatted + "\r\n");
 }
 
 // === Animation Export ===
-export async function exportAnimations() {
-  const modelId = Project!.model_identifier;
-  const filePath = pathJoin(
-    pokebedrockResPath,
-    "animations/entity/pokemon",
-    `${modelId}.animation.json`
-  );
+/**
+ * Exports the animations to `<species>/<id>.animation.json`. A skin that reuses
+ * the species' animations has no animation file of its own, so it is skipped.
+ */
+export async function exportAnimations(
+  model: ParsedModelId
+): Promise<SavedFile | undefined> {
+  const animations = Project!.animations;
+  if (model.skin && !hasOwnAnimations(animations.map((a) => a.name), model))
+    return undefined;
 
   const obj = {
-    format_version: "1.8.0",
-    animations: {},
+    format_version: "1.10.0",
+    animations: {}
   };
 
-  for (const animation of Project!.animations) {
+  for (const animation of animations) {
     const data = await animation.compileBedrockAnimation();
     obj.animations[animation.name] = data;
   }
 
-  writeFileSafe(filePath, JSON.stringify(obj, null, 2));
-  log("exportAnimations", `Animations exported to ${filePath}`);
+  const filePath = PathModule.join(
+    animationsPath,
+    model.species,
+    `${model.base}.animation.json`
+  );
+  return save(filePath, JSON.stringify(obj, null, 2));
 }
 
 // === Texture Export ===
-export async function exportTextures() {
-  const modelId = Project!.model_identifier;
+export async function exportTextures(
+  model: ParsedModelId
+): Promise<SavedFile[]> {
+  const saved: SavedFile[] = [];
 
   for (const texture of Project!.textures) {
-    const dataURL = await texture.getDataURL();
+    const dataURL = texture.getDataURL();
     const base64 = dataURL.split(",")[1];
     const buffer = Buffer.from(base64, "base64");
 
-    const filePath = pathJoin(
-      pokebedrockResPath,
-      "textures/entity/pokemon",
-      modelId,
-      `${texture.name}.png`
+    const filePath = PathModule.join(
+      texturesPath,
+      model.species,
+      `${stripImageExtension(texture.name)}.png`
     );
-    writeFileSafe(filePath, buffer);
-    log("exportTextures", `Texture exported to ${filePath}`);
+    saved.push(save(filePath, buffer));
   }
+
+  return saved;
 }
 
-// === Model Export ===
-export async function exportModel() {
-  const modelId = Project!.model_identifier;
+/**
+ * Export the project model to `<species>/<id>.geo.json`.
+ * @returns The saved file.
+ */
+export async function exportModel(model: ParsedModelId): Promise<SavedFile> {
   const data = await Codecs.bedrock.compile();
-  const filePath = pathJoin(
-    pokebedrockResPath,
-    "models/entity/pokemon",
-    `${modelId}.geo.json`
+  const filePath = PathModule.join(
+    modelsPath,
+    model.species,
+    `${Project!.model_identifier}.geo.json`
   );
 
-  writeFileSafe(filePath, data);
-  log("exportModel", `Model exported to ${filePath}`);
+  return save(filePath, data);
 }

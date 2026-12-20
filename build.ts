@@ -62,6 +62,10 @@ esbuild
       await ctx.watch();
       console.log("\x1b[36m%s\x1b[0m", "👀 Watching for changes...");
     }
+    if (!isWatchMode) {
+      await ctx.rebuild();
+      await ctx.dispose();
+    }
   })
   .catch((error) => {
     console.error(error);
